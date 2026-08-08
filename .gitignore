@@ -1,0 +1,20 @@
+# Nextflow Caches & Logs
+.nextflow/
+.nextflow.log*
+work/
+
+# Outputs
+results/
+Sample\ results/
+summary_json
+
+# Data
+data/
+
+# Miscellaneous
+get-pip
+__pycache__/
+*.pyc
+
+# OS generated files
+.DS_Store
