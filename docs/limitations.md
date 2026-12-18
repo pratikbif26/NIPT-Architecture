@@ -1,0 +1,41 @@
+# Dissertation limitations (running record)
+
+## Control group size (recorded, threshold not changed)
+
+- The pipeline default is `min_controls = 20` (`nextflow.config`, `analyze.nf`). WisecondorX recommends about 50 samples for `newref --nipt`.
+- The cohort has 10 samples in total. `control_ids.txt` lists 10 sample IDs. The default minimum of 20 therefore cannot be met, and a run without an override stops with "only N control sample(s) passed the gates".
+- Any lower minimum is a statistical decision for the author. It is not set in code. Results from a reference or control group built from fewer than 20 (or about 50) samples must be reported as exploratory, with wider uncertainty in the reference variance and the regression-based Z-score (NIPTeR splits the controls 60/40 into train and test sets).
+- If every sample is a control, no sample is left to be called. See the open question in the T6 review.
+
+Decision (author): run with `--min_controls 10`; the default of 20 is left unchanged in the code. All 10 samples in the cohort are confirmed euploid controls.
+
+Limitation to report: the cohort of 10 is below the default minimum of 20 (and below WisecondorX's recommended ~50), so the Z-score reference is weaker: the reference variance is estimated from few samples, NIPTeR's regression trains on about 6 of the 10 controls, and false-positive and false-negative rates at |Z| > 3 are higher than with a larger reference.
+
+Consequence: because all 10 samples are controls and controls are never called, no sample is left to be tested with the current control/test split. Calling these samples would need either a separate test set or a leave-one-out design; neither is implemented.
+
+## SeqFF implementation (decision recorded, not yet validated)
+
+- `bin/seqff_predict.py` follows the public port at github.com/yaotianran/seqFF (usable bins = `BinFilterFlag == 1`, 52,611 bins; all-bin counts scaled by the sum over usable bins; reads with flags 0x4, 0x100 or 0x800 excluded).
+- A second public Python port (author's local `seqff_source/seqff.py`) uses `GC > 0.316 and FRS != NA` (57,477 bins) and scales by the autosomal sum. The two disagree on 4,866 bins, so they give different fetal fractions.
+- Decision (author): keep the `BinFilterFlag` rule.
+- Not validated against the original R script in the Kim et al. 2015 supplement (Prenat Diagn 35:810, doi 10.1002/pd.4615). The weights come from a third-party copy and are not stored in the repository. Verify both against the supplement before reporting fetal fractions as SeqFF values.
+
+## NIPTeR arm (observed on synthetic BAMs, 2026-12-19)
+
+- `bin_bam_sample` sizes each strand's bin matrix from that strand's highest read position, and `gc_correct` needs the sample to have exactly the 4,985 chr1 bins of its hg37 table. If the forward and reverse strands end in different bins, or a read falls in the last 621 bp of chr1, NIPTeR fails with "non-conformable arrays". Real shallow cohorts (>= 1M reads) almost always satisfy this, but a failed sample must be reported as a failure, not silently dropped.
+- Building a control group from 20 BAMs of 150,000 reads each took about 9 minutes. Expect it to scale with cohort read counts.
+- With about 20 controls, a euploid synthetic sample reached a standard Z of 4.3 on one chromosome (regression Z 2.5), so small control groups raise the false-positive rate at the |Z| > 3 threshold. This supports the existing control-size limitation.
+
+## Fake chromosome ideograms (known, not fixed)
+
+- `bin/generate_chromosome_ideograms_fixed.py` (the version the pipeline runs) draws the same four fixed band blocks for every chromosome. They are decorative and are not real cytoband patterns. Real ideograms need a cytoband file (`--cytoband`). Do not present these images as cytogenetic ideograms.
+
+## Reference reuse checks (known, not built)
+
+- A prebuilt WisecondorX reference is reused only if `<ref>.controls.txt` exists next to it. The contents are not compared with the current `--control_samples` list or the test samples, so a stale reference built from other samples could still be reused.
+- A control ID in `--control_samples` that matches no BAM is ignored silently whenever enough other controls pass the gates. Check the control list against the run's sample names by hand.
+
+## Other open points
+
+- `regression_z` is the Z from NIPTeR regression model 1 of 4. The other three models are kept in `reg_z_m2..reg_z_m4` for audit. No decision on a different choice has been made.
+- The SeqFF port and the NIPTeR scripts have been run only on synthetic data, never on a real BAM.

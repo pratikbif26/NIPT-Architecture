@@ -1,23 +1,67 @@
-# 🧬 Clinical NIPT Bioinformatics Architecture
+# Clinical NIPT Bioinformatics Pipeline
 
-This repository contains the architecture for a modular, containerized clinical bioinformatics pipeline designed to automate Shallow Whole Genome Sequencing (sWGS) processing for Non-Invasive Prenatal Testing (NIPT).
+Nextflow (DSL2) pipeline for non-invasive prenatal testing (NIPT) from single-end shallow whole-genome sequencing (GRCh37). Two independent algorithms call chromosomal aneuploidy per sample, and a consensus step combines them with placental biomarkers to flag possible confined placental mosaicism (CPM). Built for an M.Sc. dissertation; it is research software, not a validated clinical device.
 
-Built strictly on a **Nextflow (DSL2)** orchestration framework, this pipeline ensures high reproducibility, scalability, and robust diagnostic accuracy for clinical cohorts.
+## Pipeline
 
-## 🚀 Pipeline Architecture & Core Features
+- `prep.nf` (FASTQ to BAM): FastQC, fastp trimming, BWA-MEM alignment, filtering (MAPQ >= 30, no unmapped/secondary/supplementary reads, duplicates removed), read-count gate.
+- `analyze.nf` (BAM to report):
+  1. **Gates.** A sample with fewer than `min_reads` (1,000,000) reads, or a SeqFF fetal fraction below 0.04, is dropped and listed in `no_call_report.tsv` (sample, gate, value, threshold). Dropped samples never reach the arms or the reference.
+  2. **Fetal fraction.** SeqFF (Kim et al. 2015), Python port in `bin/seqff_predict.py`: 50 kb bins, LOESS GC correction, mean of the elastic-net and WRSC estimates. It needs the SeqFF weights (`--seqff_weights`, see below).
+  3. **Arm 1, WisecondorX.** `WisecondorX convert` (50 kb bins), `newref --nipt`, `predict` (seed 42). Z-scores and ratios come from WisecondorX `_statistics.txt`; the parser fails loudly if a column or chromosome is missing. Sub-chromosomal segments with |Z| > 3 in `_aberrations.bed` (for example 1p36) are reported.
+  4. **Arm 2, NIPTeR.** Bins the BAMs, GC-corrects (LOESS, hg37), and reports the standard Z-score and the regression-based Z-score for chromosomes 1-22 against the control group.
+  5. **Consensus** (`bin/generate_consensus_report.py`): |Z| > 3 is high risk and |Z| > 2.5 moderate. A high-risk call with normal PAPP-A and PlGF (0.5-2.0 MoM) is "High Confidence RCA"; with abnormal biomarkers it is "Suspected CPM"; with missing or unparsable biomarkers it is "Biomarkers Unavailable". One arm high and the other not is reported as an algorithm disagreement.
 
-- **Nextflow Orchestration:** Completely automated multi-omics workflow utilizing Nextflow (DSL2) for seamless task scheduling and parallel execution.
-- **Dual-Parallel Validation:** Implements an advanced cross-validation architecture leveraging **WisecondorX**, **VINIPT**, and **NIPTeR**. This multi-algorithmic approach actively mitigates analytical bias and effectively filters Confined Placental Mosaicism (CPM).
-- **Containerized Execution:** Fully encapsulated in Docker, ensuring absolute portability across diverse high-performance computing (HPC) environments and cloud infrastructure.
+The earlier "viNIPT" arm was plain WisecondorX and has been renamed `ARM1_WISECONDORX`. VINIPT is not used.
 
-## 🛠️ DevOps & Dependency Engineering
+`main.nf`, `bin/main.nf`, the root `generate_consensus_report.py` and `bin/generate_chromosome_ideograms.py` are legacy copies and are not run.
 
-During the containerization phase, a significant compatibility conflict was identified between the analytical algorithms (WisecondorX requires `scipy >= 1.17`) and standard Python 3.10 baseline images. 
+## Rerun note
 
-To ensure the utilization of the most current analytical models without sacrificing stability, the entire environment was successfully migrated to a custom **Python 3.12 Dockerized architecture**. This structural upgrade guarantees 100% environment reproducibility and resolves dependency clashes across the bioinformatics stack.
+Any Arm 1 (WisecondorX) result produced before the parser fix must be rerun. The old parser read the `ratio.mean` column as the Z-score, so those Z-scores were ratios, not Z-scores, and the reports from before the fix are not valid.
 
-## 💻 Tech Stack
-- **Workflow Manager:** Nextflow (DSL2)
-- **Containerization:** Docker
-- **Data Engineering:** Python (Pandas, Biopython), R (Tidyverse)
-- **Genomic Toolsets:** GATK, SAMtools, WisecondorX, VINIPT, NIPTeR
+## Reference and controls
+
+The WisecondorX reference and the NIPTeR control group are built only from known-euploid samples listed in `--control_samples` (one sample ID per line). Control samples are not called. `--test_samples` is optional; by default every other sample is tested, and an overlap with the control list stops the run. At least `--min_controls` (default 20) controls must pass the gates. WisecondorX recommends about 50 for `--nipt`, so 20 is a documented limitation. A prebuilt reference is reused only if its `.controls.txt` provenance file sits next to it.
+
+## SeqFF weights
+
+Download `seqFF.tsv` and `seqFF.RData` (Kim et al. 2015 weights, for example from github.com/yaotianran/seqFF), then run `python bin/convert_seqff_rdata.py seqFF.RData seqFF_weights.npz` (needs `pyreadr`) and put both files in one directory. Pass it as `--seqff_weights <dir>`. Check the weights against the original paper supplement before citing results.
+
+## Parameters
+
+`--input_fastq`, `--genome_fasta`, `--biomarkers` (columns `Sample_ID, PAPPA_MoM, PlGF_MoM`), `--control_samples`, `--test_samples`, `--min_controls` (20), `--min_reads` (1000000), `--seqff_weights`, `--build_reference`, `--outdir`. The analysis uses bin size 50000 and seed 42.
+
+## Testing
+
+```
+python -m venv .venv && .venv/bin/pip install pytest pandas numpy scipy scikit-misc pysam openpyxl
+.venv/bin/python bin/make_synthetic_test_data.py
+.venv/bin/python -m pytest -q tests
+nextflow run analyze.nf -stub-run -profile test --outdir /tmp/nipt_stub
+```
+
+All test inputs are synthetic text files in `test_data/`.
+
+NIPTeR is checked by hand on synthetic BAMs (about 9 minutes for 20 controls):
+
+```
+.venv/bin/python bin/make_synthetic_bams.py --out /tmp/nipter_test
+docker run --rm --entrypoint "" -v /tmp/nipter_test:/w -v $PWD/bin:/b:ro -w /w pratik/nipt-framework:latest \
+  Rscript /b/build_nipter_control_group.R ctrl.rds /w/C01_final.bam ... /w/C20_final.bam
+docker run --rm --entrypoint "" -v /tmp/nipter_test:/w -v $PWD/bin:/b:ro -w /w pratik/nipt-framework:latest \
+  Rscript /b/run_nipter_regression.R --sample-id T02 --bam /w/T02_final.bam --control-group /w/ctrl.rds --out /w/T02_niptR_stats.txt
+```
+
+T02 has extra chr21 reads and should give a large chr21 Z-score.
+
+## Container
+
+Python 3.12, scipy >= 1.17 (WisecondorX needs a recent scipy; the old Python 3.10 baseline images could not provide it), WisecondorX, pysam, scikit-misc, R with NIPTeR pinned to commit `2e866d5`. The build prints and asserts the Python and scipy versions. Check a built image with:
+
+```
+docker run --rm pratik/nipt-framework:latest python -c "import sys, scipy; print(sys.version, scipy.__version__)"
+```
+
+## Tech stack
+Nextflow (DSL2), Docker, Python (pandas, pysam, scikit-misc), R (NIPTeR), WisecondorX, samtools, BWA, fastp.
