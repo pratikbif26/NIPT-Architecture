@@ -25,3 +25,6 @@ __pycache__/
 # Sample lists (local only)
 all_ids.txt
 control_ids.txt
+
+# Public smoke-test data (downloaded)
+public_test/
