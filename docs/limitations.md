@@ -38,4 +38,17 @@ Consequence: because all 10 samples are controls and controls are never called, 
 ## Other open points
 
 - `regression_z` is the median of the four NIPTeR regression-model Z-scores (chosen by Claude on the author's delegation; on synthetic data the four models disagreed by more than 1 Z-unit on some chromosomes, so a single model depends heavily on the random train/test split). Each model's Z is kept in `reg_z_m1..reg_z_m4`. This summary is a design choice, not a published NIPTeR rule, and should be stated in the methods.
-- The SeqFF port and the NIPTeR scripts have been run only on synthetic data, never on a real BAM.
+- The SeqFF port and the NIPTeR scripts were first tested only on synthetic data. They have since run end to end on 14 real public NIFTY samples (see the next section), but their outputs have not been validated against known results.
+
+## Observed result: real-data smoke test with a 10-control reference
+
+On 14 public NIFTY runs (ENA study SRP009039; single-end, 35 bp reads, about 2.0M reads per sample after the MAPQ 30 and duplicate filter, unknown karyotypes), `prep.nf` and `analyze.nf` both ran to completion with no failed task. Ten runs, assumed euploid, built the WisecondorX reference and the NIPTeR control group. The other four were analysed against them.
+
+The results are not biologically plausible, so they are not accuracy evidence:
+
+- WisecondorX (Arm 1) gave a chromosome-level |Z| above 3 on 17 to 19 of the 22 autosomes in every one of the four samples. Examples are chr13 from -14.9 to -42.1 and chr22 from +22.9 to +45.3. It also reported 41 to 93 sub-chromosomal segments per sample, many with |z| above 10. A real aneuploidy affects one or a few chromosomes, not most of them.
+- NIPTeR (Arm 2) was much quieter: three or fewer chromosomes per sample above |3| in regression_z, and none in two samples. The two arms disagreed on two of the four samples.
+- SeqFF gave fetal fractions of 7% to 22%, which is higher than usual for shallow WGS. The weights are third-party and unvalidated.
+- The no-call report was empty, so the High Risk calls came from unreliable Z-scores, not from the gates.
+
+Likely contributors, not yet tested: a reference built from only 10 controls (WisecondorX recommends about 50); a depth of about 60 reads per 50 kb bin with 35 bp reads; and systematic differences between runs. The sub-chromosomal CNV rule (any segment with |z| above 3 is reported) is not specific at this depth and reference size. No threshold was changed. Results from a reference of this size should not be reported as detection results.
