@@ -3,125 +3,129 @@ import argparse
 import json
 import os
 import csv
+import sys
+
+Z_HIGH = 3.0
+Z_MODERATE = 2.5
+MOM_LOW, MOM_HIGH = 0.5, 2.0
+
 
 def load_biomarkers(biomarkers_file, sample_id):
-    """Load placental biomarkers for the sample."""
-    biomarkers = {"PAPPA_MoM": 1.0, "PlGF_MoM": 1.0}  # defaults
-    
-    if biomarkers_file and os.path.exists(biomarkers_file):
-        try:
-            with open(biomarkers_file, 'r') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    # Try to match sample ID (could be partial match)
-                    if row['Sample_ID'] in sample_id or sample_id in row['Sample_ID']:
-                        biomarkers['PAPPA_MoM'] = float(row['PAPPA_MoM'])
-                        biomarkers['PlGF_MoM'] = float(row['PlGF_MoM'])
-                        break
-        except Exception as e:
-            print(f"Warning: Could not load biomarkers: {e}")
-    
-    return biomarkers
+    """Return {"PAPPA_MoM", "PlGF_MoM"} for an exact Sample_ID match, else None (never a default)."""
+    if not biomarkers_file or not os.path.exists(biomarkers_file):
+        print(f"WARNING: biomarkers file not found: {biomarkers_file}", file=sys.stderr)
+        return None
+    try:
+        with open(biomarkers_file, newline="") as f:
+            for row in csv.DictReader(f):
+                if row["Sample_ID"].strip() == sample_id:
+                    return {"PAPPA_MoM": float(row["PAPPA_MoM"]), "PlGF_MoM": float(row["PlGF_MoM"])}
+    except (KeyError, ValueError) as e:
+        print(f"WARNING: unparsable biomarkers for {sample_id}: {e!r}", file=sys.stderr)
+        return None
+    print(f"WARNING: no biomarker row for {sample_id}", file=sys.stderr)
+    return None
 
-def assess_chromosome_risk(z_score, biomarkers, chr_num):
-    """Assess risk for a specific chromosome using Z-score and biomarkers."""
-    threshold = 3.0
-    
-    # Check if Z-score indicates high risk
-    z_score_high_risk = abs(z_score) > threshold
-    
-    # Check if biomarkers are abnormal (outside 0.5-2.0 MoM range)
-    # This can be an indicator of Confined Placental Mosaicism (CPM)
-    biomarker_abnormal = (biomarkers['PAPPA_MoM'] < 0.5 or biomarkers['PAPPA_MoM'] > 2.0 or
-                         biomarkers['PlGF_MoM'] < 0.5 or biomarkers['PlGF_MoM'] > 2.0)
-    
-    if z_score_high_risk and not biomarker_abnormal:
-        # High Z-score with NORMAL biomarkers points towards a true fetal issue.
+
+def biomarkers_abnormal(biomarkers):
+    return any(not (MOM_LOW <= biomarkers[k] <= MOM_HIGH) for k in ("PAPPA_MoM", "PlGF_MoM"))
+
+
+def assess_chromosome_risk(z_score, biomarkers):
+    """Per-chromosome call from |Z| and placental biomarkers (None = unavailable)."""
+    if abs(z_score) > Z_HIGH:
+        if biomarkers is None:
+            return "High Risk (Biomarkers Unavailable)"
+        if biomarkers_abnormal(biomarkers):
+            # abnormal PAPP-A/PlGF suggests a placental origin (e.g. CPM): possible false positive
+            return "Potential False Positive (Suspected CPM)"
         return "High Confidence RCA"
-    elif z_score_high_risk and biomarker_abnormal:
-        # High Z-score with ABNORMAL biomarkers suggests a placental issue (e.g., CPM), a potential false positive.
-        return "Potential False Positive (Suspected CPM)"
-    elif abs(z_score) > 2.5:  # Moderate risk
+    if abs(z_score) > Z_MODERATE:
         return "Moderate Risk"
-    else:
-        return "Normal"
+    return "Normal"
+
+
+def read_aberrations(path):
+    """Return WisecondorX aberration segments with |zscore| > Z_HIGH (header: chr start end ratio zscore type)."""
+    segs = []
+    if not path:
+        return segs
+    with open(path) as f:
+        rows = [ln.rstrip("\n").split("\t") for ln in f if ln.strip()]
+    for r in rows[1:] if rows and rows[0][0] == "chr" else rows:
+        try:
+            z = float(r[4])
+        except (ValueError, IndexError):
+            sys.exit(f"ERROR: bad aberrations row in {path}: {r!r}")
+        if abs(z) > Z_HIGH:
+            segs.append({"chr": r[0].replace("chr", ""), "start": int(r[1]), "end": int(r[2]), "zscore": z,
+                         "type": r[5] if len(r) > 5 else ""})
+    return segs
+
+
+def get_overall_status(assessments):
+    vals = list(assessments.values())
+    if any("High Confidence RCA" in v for v in vals):
+        return "High Risk - High Confidence RCA Detected"
+    if any("Biomarkers Unavailable" in v for v in vals):
+        return "High Risk - Biomarkers Unavailable"
+    if any("Suspected CPM" in v for v in vals):
+        return "High Risk - Potential False Positive (Suspected CPM)"
+    if any("Moderate Risk" in v for v in vals):
+        return "Moderate Risk - Follow-up Recommended"
+    return "Low Risk"
+
+
+def consensus(arm1_status, arm2_status, biomarkers, cnvs):
+    """Return (consensus_status, algorithm_agreement)."""
+    h1, h2 = "High Risk" in arm1_status, "High Risk" in arm2_status
+    if h1 and h2:
+        if biomarkers is None:
+            return "High Risk - Biomarkers Unavailable (Both Algorithms High)", True
+        if biomarkers_abnormal(biomarkers):
+            return "Suspected CPM - Confirmed by Both Algorithms", True
+        return "High Risk - Confirmed by Both Algorithms", True
+    if h1 != h2:
+        return "High Risk - Algorithm Disagreement (Requires Follow-up)", False
+    if cnvs:
+        return "Sub-chromosomal CNV Detected (Arm 1 only) - Follow-up Recommended", True
+    if "Moderate Risk" in arm1_status or "Moderate Risk" in arm2_status:
+        return "Moderate Risk - Follow-up Recommended", True
+    return "Low Risk", True
+
 
 def main():
     parser = argparse.ArgumentParser()
-    
-    # Add arguments for all chromosomes
     for chr_num in range(1, 23):
-        parser.add_argument(f"--zscore-{chr_num}", type=float, default=0.0)
-        parser.add_argument(f"--arm2-z{chr_num}", type=float, default=0.0)
-    
-    parser.add_argument("--sample-id")
-    parser.add_argument("--fetal-fraction", type=float, default=0.0)
-    parser.add_argument("--mapping-rate", type=float, default=0.0)
+        parser.add_argument(f"--zscore-{chr_num}", type=float, required=True)
+        parser.add_argument(f"--arm2-z{chr_num}", type=float, required=True)
+    parser.add_argument("--sample-id", required=True)
+    parser.add_argument("--fetal-fraction", type=float, required=True)
+    parser.add_argument("--mapping-rate", type=float, required=True)
     parser.add_argument("--plot")
     parser.add_argument("--ideogram-dir")
-    parser.add_argument("--biomarkers")
-    parser.add_argument("--summary-json")
-    parser.add_argument("--summary-html")
-    parser.add_argument("--consensus-report")
-    args, unknown = parser.parse_known_args()
+    parser.add_argument("--biomarkers", required=True)
+    parser.add_argument("--aberrations")
+    parser.add_argument("--summary-json", required=True)
+    parser.add_argument("--summary-html", required=True)
+    parser.add_argument("--consensus-report", required=True)
+    args = parser.parse_args()
 
-    # Load biomarkers
     biomarkers = load_biomarkers(args.biomarkers, args.sample_id)
-    
-    # Collect Z-scores for all chromosomes
-    arm1_zscores = {}
-    arm2_zscores = {}
-    arm1_assessments = {}
-    arm2_assessments = {}
-    
-    for chr_num in range(1, 23):
-        z1 = getattr(args, f"zscore_{chr_num}")
-        z2 = getattr(args, f"arm2_z{chr_num}")
-        
-        arm1_zscores[f"chr{chr_num}"] = z1
-        arm2_zscores[f"chr{chr_num}"] = z2
-        
-        arm1_assessments[f"chr{chr_num}"] = assess_chromosome_risk(z1, biomarkers, chr_num)
-        arm2_assessments[f"chr{chr_num}"] = assess_chromosome_risk(z2, biomarkers, chr_num)
+    cnvs = read_aberrations(args.aberrations)
 
-    # Determine overall status
-    def get_overall_status(assessments):
-        high_confidence = any("High Confidence RCA" in status for status in assessments.values())
-        potential_fp = any("Potential False Positive" in status for status in assessments.values())
-        moderate_risk = any("Moderate Risk" in status for status in assessments.values())
-        
-        if high_confidence:
-            return "High Risk - High Confidence RCA Detected"
-        elif potential_fp:
-            return "High Risk - Potential False Positive (Suspected CPM)"
-        elif moderate_risk:
-            return "Moderate Risk - Follow-up Recommended"
-        else:
-            return "Low Risk"
+    arm1_zscores, arm2_zscores, arm1_assessments, arm2_assessments = {}, {}, {}, {}
+    for chr_num in range(1, 23):
+        k = f"chr{chr_num}"
+        arm1_zscores[k] = getattr(args, f"zscore_{chr_num}")
+        arm2_zscores[k] = getattr(args, f"arm2_z{chr_num}")
+        arm1_assessments[k] = assess_chromosome_risk(arm1_zscores[k], biomarkers)
+        arm2_assessments[k] = assess_chromosome_risk(arm2_zscores[k], biomarkers)
 
     arm1_status = get_overall_status(arm1_assessments)
     arm2_status = get_overall_status(arm2_assessments)
-    
-    # Consensus logic with multi-algorithm comparison
-    consensus_status = "Low Risk"
-    algorithm_agreement = True
-    
-    # Check if algorithms agree on risk status
-    arm1_high_risk = "High Risk" in arm1_status
-    arm2_high_risk = "High Risk" in arm2_status
-    
-    if arm1_high_risk and arm2_high_risk:
-        consensus_status = "High Risk - Confirmed by Both Algorithms"
-    elif arm1_high_risk and not arm2_high_risk:
-        consensus_status = "High Risk - Algorithm Disagreement (Requires Follow-up)"
-        algorithm_agreement = False
-    elif not arm1_high_risk and arm2_high_risk:
-        consensus_status = "High Risk - Algorithm Disagreement (Requires Follow-up)"
-        algorithm_agreement = False
-    elif "Moderate Risk" in arm1_status or "Moderate Risk" in arm2_status:
-        consensus_status = "Moderate Risk - Follow-up Recommended"
+    consensus_status, algorithm_agreement = consensus(arm1_status, arm2_status, biomarkers, cnvs)
 
-    # Prepare data for JSON
     data = {
         "sample_id": args.sample_id,
         "fetal_fraction": args.fetal_fraction,
@@ -133,10 +137,14 @@ def main():
         "arm2_assessments": arm2_assessments,
         "arm1_status": arm1_status,
         "arm2_status": arm2_status,
+        "subchromosomal_cnvs": cnvs,
         "consensus_status": consensus_status,
         "algorithm_agreement": algorithm_agreement,
-        "rca_detected": any("RCA" in status for status in list(arm1_assessments.values()) + list(arm2_assessments.values()))
+        "rca_detected": bool(cnvs) or any("RCA" in v for v in list(arm1_assessments.values()) + list(arm2_assessments.values())),
     }
+
+    bm_pappa = f"{biomarkers['PAPPA_MoM']:.2f}" if biomarkers else "unavailable"
+    bm_plgf = f"{biomarkers['PlGF_MoM']:.2f}" if biomarkers else "unavailable"
 
     # Write JSON
     with open(args.summary_json, 'w') as f:
@@ -149,8 +157,11 @@ def main():
         f.write(f"Sample ID: {args.sample_id}\n")
         f.write(f"Fetal Fraction: {args.fetal_fraction:.1%}\n")
         f.write(f"Mapping Rate: {args.mapping_rate:.1f}%\n")
-        f.write(f"PAPPA (MoM): {biomarkers['PAPPA_MoM']:.2f}\n")
-        f.write(f"PlGF (MoM): {biomarkers['PlGF_MoM']:.2f}\n\n")
+        f.write(f"PAPPA (MoM): {bm_pappa}\n")
+        f.write(f"PlGF (MoM): {bm_plgf}\n")
+        for c in cnvs:
+            f.write(f"Sub-chromosomal CNV: chr{c['chr']}:{c['start']}-{c['end']} z={c['zscore']:.2f} {c['type']}\n")
+        f.write("\n")
         
         f.write("CHROMOSOME ANALYSIS:\n")
         f.write("-" * 40 + "\n")
@@ -163,7 +174,7 @@ def main():
         
         f.write("\nALGORITHM COMPARISON:\n")
         f.write("-" * 40 + "\n")
-        f.write(f"ARM1 (viNIPT) Status: {arm1_status}\n")
+        f.write(f"ARM1 (WisecondorX) Status: {arm1_status}\n")
         f.write(f"ARM2 (NIPTeR) Status: {arm2_status}\n")
         f.write(f"Algorithm Agreement: {'Yes' if algorithm_agreement else 'No'}\n\n")
         f.write(f"FINAL CONSENSUS: {consensus_status}\n")
@@ -278,11 +289,11 @@ def main():
             </div>
             <div class="metric">
                 <h3>PAPPA (MoM)</h3>
-                <p>{biomarkers['PAPPA_MoM']:.2f}</p>
+                <p>{bm_pappa}</p>
             </div>
             <div class="metric">
                 <h3>PlGF (MoM)</h3>
-                <p>{biomarkers['PlGF_MoM']:.2f}</p>
+                <p>{bm_plgf}</p>
             </div>
         </div>
 
@@ -305,7 +316,7 @@ def main():
         
         # Determine CSS class for risk level
         def get_risk_class(risk):
-            if "High Confidence RCA" in risk:
+            if "High Confidence RCA" in risk or "Unavailable" in risk:
                 return "high-risk"
             elif "Potential False Positive" in risk:
                 return "fp-risk"
@@ -328,7 +339,7 @@ def main():
 
         <div class="algorithm-comparison">
             <h4>Multi-Algorithm Assessment</h4>
-            <p><strong>ARM1 (viNIPT):</strong> {arm1_status}</p>
+            <p><strong>ARM1 (WisecondorX):</strong> {arm1_status}</p>
             <p><strong>ARM2 (NIPTeR):</strong> {arm2_status}</p>
             <p><strong>Algorithm Agreement:</strong> {'Yes' if algorithm_agreement else 'No'}</p>
         </div>"""
@@ -346,7 +357,7 @@ def main():
         </div>"""
     
     consensus_class = "low-risk"
-    if "High Risk" in consensus_status:
+    if any(w in consensus_status for w in ("High Risk", "Suspected CPM", "Sub-chromosomal")):
         consensus_class = "high-risk"
     elif "Moderate Risk" in consensus_status:
         consensus_class = "moderate-risk-bg"
@@ -358,254 +369,6 @@ def main():
     </div>
 </body>
 </html>"""
-
-    with open(args.summary_html, 'w') as f:
-        f.write(html_content)
-
-if __name__ == "__main__":
-    main()#!/usr/bin/env python3
-import argparse
-import json
-import os
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--sample-id")
-    parser.add_argument("--zscore-13", type=float, default=0.0)
-    parser.add_argument("--zscore-18", type=float, default=0.0)
-    parser.add_argument("--zscore-21", type=float, default=0.0)
-    parser.add_argument("--arm2-z13", type=float, default=0.0)
-    parser.add_argument("--arm2-z18", type=float, default=0.0)
-    parser.add_argument("--arm2-z21", type=float, default=0.0)
-    parser.add_argument("--fetal-fraction", type=float, default=0.0)
-    parser.add_argument("--mapping-rate", type=float, default=0.0)
-    parser.add_argument("--plot")
-    parser.add_argument("--ideogram-dir")
-    parser.add_argument("--summary-json")
-    parser.add_argument("--summary-html")
-    parser.add_argument("--consensus-report")
-    args, unknown = parser.parse_known_args()
-
-    # Determine risk status based on Z-scores
-    def assess_risk(z13, z18, z21, threshold=3.0):
-        trisomy_risks = []
-        if abs(z13) > threshold:
-            trisomy_risks.append("13" if z13 > threshold else "13 (Monosomy)")
-        if abs(z18) > threshold:
-            trisomy_risks.append("18" if z18 > threshold else "18 (Monosomy)")
-        if abs(z21) > threshold:
-            trisomy_risks.append("21" if z21 > threshold else "21 (Monosomy)")
-
-        if trisomy_risks:
-            return f"High Risk: Trisomy {' & '.join(trisomy_risks)}"
-        else:
-            return "Low Risk"
-
-    arm1_status = assess_risk(args.zscore_13, args.zscore_18, args.zscore_21)
-    arm2_status = assess_risk(args.arm2_z13, args.arm2_z18, args.arm2_z21)
-
-    # Consensus logic
-    consensus_status = "Low Risk"
-    if "High Risk" in arm1_status or "High Risk" in arm2_status:
-        consensus_status = "High Risk - Requires Follow-up"
-
-    # Prepare data for JSON
-    data = {
-        "sample_id": args.sample_id,
-        "fetal_fraction": args.fetal_fraction,
-        "mapping_rate_pct": args.mapping_rate,
-        "arm1_zscores": {
-            "chr13": args.zscore_13,
-            "chr18": args.zscore_18,
-            "chr21": args.zscore_21
-        },
-        "arm2_zscores": {
-            "chr13": args.arm2_z13,
-            "chr18": args.arm2_z18,
-            "chr21": args.arm2_z21
-        },
-        "arm1_status": arm1_status,
-        "arm2_status": arm2_status,
-        "consensus_status": consensus_status
-    }
-
-    # Write JSON
-    with open(args.summary_json, 'w') as f:
-        json.dump(data, f, indent=4)
-
-    # Write consensus report text
-    with open(args.consensus_report, 'w') as f:
-        f.write(f"NIPT Consensus Report for {args.sample_id}\n")
-        f.write("=" * 50 + "\n")
-        f.write(f"Sample ID: {args.sample_id}\n")
-        f.write(f"Fetal Fraction: {args.fetal_fraction:.1%}\n")
-        f.write(f"Mapping Rate: {args.mapping_rate:.1f}%\n\n")
-        f.write("ARM1 (viNIPT) Z-scores:\n")
-        f.write(f"  Chr 13: {args.zscore_13:.3f}\n")
-        f.write(f"  Chr 18: {args.zscore_18:.3f}\n")
-        f.write(f"  Chr 21: {args.zscore_21:.3f}\n")
-        f.write(f"  Status: {arm1_status}\n\n")
-        f.write("ARM2 (NIPTeR) Z-scores:\n")
-        f.write(f"  Chr 13: {args.arm2_z13:.3f}\n")
-        f.write(f"  Chr 18: {args.arm2_z18:.3f}\n")
-        f.write(f"  Chr 21: {args.arm2_z21:.3f}\n")
-        f.write(f"  Status: {arm2_status}\n\n")
-        f.write(f"FINAL CONSENSUS: {consensus_status}\n")
-
-    # Generate HTML report
-    html_content = f"""
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NIPT Report - {args.sample_id}</title>
-    <style>
-        body {{
-            font-family: Arial, sans-serif;
-            margin: 20px;
-            background-color: #f5f5f5;
-        }}
-        .header {{
-            background-color: #2c3e50;
-            color: white;
-            padding: 20px;
-            text-align: center;
-            border-radius: 8px;
-        }}
-        .content {{
-            background-color: white;
-            padding: 20px;
-            margin: 20px 0;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        }}
-        .metrics {{
-            display: flex;
-            justify-content: space-around;
-            margin: 20px 0;
-        }}
-        .metric {{
-            text-align: center;
-            padding: 10px;
-            background-color: #ecf0f1;
-            border-radius: 5px;
-        }}
-        .zscores {{
-            margin: 20px 0;
-        }}
-        .zscore-table {{
-            width: 100%;
-            border-collapse: collapse;
-        }}
-        .zscore-table th, .zscore-table td {{
-            border: 1px solid #ddd;
-            padding: 8px;
-            text-align: center;
-        }}
-        .zscore-table th {{
-            background-color: #3498db;
-            color: white;
-        }}
-        .status {{
-            font-size: 1.2em;
-            font-weight: bold;
-            margin: 20px 0;
-        }}
-        .low-risk {{ color: #27ae60; }}
-        .high-risk {{ color: #e74c3c; }}
-        .ideogram {{
-            text-align: center;
-            margin: 20px 0;
-        }}
-        .ideogram img {{
-            max-width: 100%;
-            height: auto;
-        }}
-    </style>
-</head>
-<body>
-    <div class="header">
-        <h1>NIPT Analysis Report</h1>
-        <h2>Sample ID: {args.sample_id}</h2>
-    </div>
-
-    <div class="content">
-        <div class="metrics">
-            <div class="metric">
-                <h3>Fetal Fraction</h3>
-                <p>{args.fetal_fraction:.1%}</p>
-            </div>
-            <div class="metric">
-                <h3>Mapping Rate</h3>
-                <p>{args.mapping_rate:.1f}%</p>
-            </div>
-            <div class="metric">
-                <h3>Consensus Status</h3>
-                <p class="{'low-risk' if 'Low Risk' in consensus_status else 'high-risk'}">{consensus_status}</p>
-            </div>
-        </div>
-
-        <h3>Z-score Analysis</h3>
-        <div class="zscores">
-            <h4>ARM1 (viNIPT) Results</h4>
-            <table class="zscore-table">
-                <tr>
-                    <th>Chromosome</th>
-                    <th>Z-score</th>
-                    <th>Risk Assessment</th>
-                </tr>
-                <tr>
-                    <td>13</td>
-                    <td>{args.zscore_13:.3f}</td>
-                    <td>{'High Risk' if abs(args.zscore_13) > 3 else 'Normal'}</td>
-                </tr>
-                <tr>
-                    <td>18</td>
-                    <td>{args.zscore_18:.3f}</td>
-                    <td>{'High Risk' if abs(args.zscore_18) > 3 else 'Normal'}</td>
-                </tr>
-                <tr>
-                    <td>21</td>
-                    <td>{args.zscore_21:.3f}</td>
-                    <td>{'High Risk' if abs(args.zscore_21) > 3 else 'Normal'}</td>
-                </tr>
-            </table>
-            <p class="status">ARM1 Status: <span class="{'low-risk' if 'Low Risk' in arm1_status else 'high-risk'}">{arm1_status}</span></p>
-        </div>
-
-        <div class="zscores">
-            <h4>ARM2 (NIPTeR) Results</h4>
-            <table class="zscore-table">
-                <tr>
-                    <th>Chromosome</th>
-                    <th>Z-score</th>
-                    <th>Risk Assessment</th>
-                </tr>
-                <tr>
-                    <td>13</td>
-                    <td>{args.arm2_z13:.3f}</td>
-                    <td>{'High Risk' if abs(args.arm2_z13) > 3 else 'Normal'}</td>
-                </tr>
-                <tr>
-                    <td>18</td>
-                    <td>{args.arm2_z18:.3f}</td>
-                    <td>{'High Risk' if abs(args.arm2_z18) > 3 else 'Normal'}</td>
-                </tr>
-                <tr>
-                    <td>21</td>
-                    <td>{args.arm2_z21:.3f}</td>
-                    <td>{'High Risk' if abs(args.arm2_z21) > 3 else 'Normal'}</td>
-                </tr>
-            </table>
-            <p class="status">ARM2 Status: <span class="{'low-risk' if 'Low Risk' in arm2_status else 'high-risk'}">{arm2_status}</span></p>
-        </div>
-
-        {'<div class="ideogram"><h4>Chromosome Ideograms</h4><p>Ideogram images would be displayed here if available.</p></div>' if not args.ideogram_dir or not os.path.exists(args.ideogram_dir) else '<div class="ideogram"><h4>Chromosome Ideograms</h4><p>Ideogram directory: ' + args.ideogram_dir + '</p></div>'}
-    </div>
-</body>
-</html>
-"""
 
     with open(args.summary_html, 'w') as f:
         f.write(html_content)
