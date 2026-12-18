@@ -37,5 +37,5 @@ Consequence: because all 10 samples are controls and controls are never called, 
 
 ## Other open points
 
-- `regression_z` is the Z from NIPTeR regression model 1 of 4. The other three models are kept in `reg_z_m2..reg_z_m4` for audit. No decision on a different choice has been made.
+- `regression_z` is the median of the four NIPTeR regression-model Z-scores (chosen by Claude on the author's delegation; on synthetic data the four models disagreed by more than 1 Z-unit on some chromosomes, so a single model depends heavily on the random train/test split). Each model's Z is kept in `reg_z_m1..reg_z_m4`. This summary is a design choice, not a published NIPTeR rule, and should be stated in the methods.
 - The SeqFF port and the NIPTeR scripts have been run only on synthetic data, never on a real BAM.

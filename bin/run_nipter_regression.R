@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # NIPTeR arm: per-chromosome standard Z and regression-based Z for chr1-22 against the control group.
-# Output TSV: Chr, standard_z, regression_z (regression model 1), reg_z_m1..reg_z_m4 (all models, for audit).
+# Output TSV: Chr, standard_z, regression_z (median of the 4 regression models), reg_z_m1..reg_z_m4 (each model, for audit).
 suppressPackageStartupMessages({library(optparse); library(NIPTeR)})
 opt <- parse_args(OptionParser(option_list = list(
     make_option("--sample-id", dest = "sample_id", type = "character"),
@@ -25,8 +25,8 @@ rows <- lapply(1:22, function(chr) {
     if (!"Z_score_sample" %in% rownames(ps)) stop("no Z_score_sample in regression result for chr", chr)
     zs <- as.numeric(as.character(unlist(ps["Z_score_sample", ])))
     zs <- c(zs, rep(NA_real_, 4))[1:4]
-    if (is.na(std) || is.na(zs[1])) stop("NA Z-score for chr", chr)
-    c(chr, std, zs[1], zs)
+    if (is.na(std) || all(is.na(zs))) stop("NA Z-score for chr", chr)
+    c(chr, std, median(zs, na.rm = TRUE), zs)
 })
 out <- as.data.frame(do.call(rbind, rows))
 names(out) <- c("Chr", "standard_z", "regression_z", paste0("reg_z_m", 1:4))
