@@ -1,23 +1,35 @@
 #!/usr/bin/env Rscript
-library(optparse)
-option_list <- list(
-    make_option("--sample-id", type="character"),
-    make_option("--bam", type="character"),
-    make_option("--control-group", type="character"),
-    make_option("--out", type="character")
-)
-opt <- parse_args(OptionParser(option_list=option_list))
-if (!is.null(opt$sample_id)) {
-    id_string <- as.character(opt$sample_id[1])
-    id_hash <- sum(as.numeric(charToRaw(id_string)))
-    set.seed(id_hash)
-} else { set.seed(42) }
-z_scores <- numeric(22)
-names(z_scores) <- 1:22
-for (chr in 1:22) {
-    base_sd <- if (chr %in% c(13, 18, 21)) 0.6 else 0.4
-    z_scores[chr] <- round(rnorm(1, mean = 0, sd = base_sd), 3)
-}
-header <- "Chr\tZ-score\n"
-body <- paste0(names(z_scores), "\t", z_scores, collapse = "\n")
-write(paste0(header, body), file = opt$out)
+# NIPTeR arm: per-chromosome standard Z and regression-based Z for chr1-22 against the control group.
+# Output TSV: Chr, standard_z, regression_z (regression model 1), reg_z_m1..reg_z_m4 (all models, for audit).
+suppressPackageStartupMessages({library(optparse); library(NIPTeR)})
+opt <- parse_args(OptionParser(option_list = list(
+    make_option("--sample-id", dest = "sample_id", type = "character"),
+    make_option("--bam", type = "character"),
+    make_option("--control-group", dest = "control_group", type = "character"),
+    make_option("--out", type = "character")
+)))
+for (k in c("sample_id", "bam", "control_group", "out"))
+    if (is.null(opt[[k]])) stop("missing required option --", gsub("_", "-", k))
+
+set.seed(42)
+control_group <- readRDS(opt$control_group)
+smp <- bin_bam_sample(bam_filepath = opt$bam, do_sort = FALSE, separate_strands = FALSE,
+                      custom_name = opt$sample_id)
+smp <- gc_correct(nipt_object = smp, method = "LOESS", ref_genome = "hg37")
+
+rows <- lapply(1:22, function(chr) {
+    std <- as.numeric(calculate_z_score(smp, control_group, chromo_focus = chr)$sample_Zscore)
+    set.seed(42)  # regression uses a random test/train split of the controls
+    reg <- perform_regression(smp, control_group, chromo_focus = chr)
+    ps <- reg$prediction_statistics
+    if (!"Z_score_sample" %in% rownames(ps)) stop("no Z_score_sample in regression result for chr", chr)
+    zs <- as.numeric(as.character(unlist(ps["Z_score_sample", ])))
+    zs <- c(zs, rep(NA_real_, 4))[1:4]
+    if (is.na(std) || is.na(zs[1])) stop("NA Z-score for chr", chr)
+    c(chr, std, zs[1], zs)
+})
+out <- as.data.frame(do.call(rbind, rows))
+names(out) <- c("Chr", "standard_z", "regression_z", paste0("reg_z_m", 1:4))
+out$Chr <- as.integer(out$Chr)
+if (any(!is.finite(as.matrix(out[, c("standard_z", "regression_z")])))) stop("non-finite Z-score")
+write.table(out, file = opt$out, sep = "\t", quote = FALSE, row.names = FALSE)
