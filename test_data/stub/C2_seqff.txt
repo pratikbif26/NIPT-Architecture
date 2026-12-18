@@ -1,0 +1,2 @@
+sample_id	seqff_fraction	enet	wrsc
+C2	0.09	0.09	0.09

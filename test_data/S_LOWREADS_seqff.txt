@@ -1,0 +1,2 @@
+sample_id	seqff_fraction	enet	wrsc
+S_LOWREADS	0.08	0.08	0.08

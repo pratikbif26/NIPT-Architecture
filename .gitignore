@@ -18,3 +18,10 @@ __pycache__/
 
 # OS generated files
 .DS_Store
+
+# Python venv
+.venv/
+
+# Sample lists (local only)
+all_ids.txt
+control_ids.txt

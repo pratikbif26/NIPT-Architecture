@@ -1,0 +1,2 @@
+sample_id	seqff_fraction	enet	wrsc
+S_ABNORMAL	0.07	0.07	0.07
