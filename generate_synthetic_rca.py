@@ -1,5 +1,11 @@
-import pandas as pd
+import argparse
+
 import numpy as np
+import pandas as pd
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--out", required=True)
+args = ap.parse_args()
 
 # Set random seed for reproducibility
 np.random.seed(42)
@@ -34,6 +40,6 @@ df = pd.DataFrame({
 })
 
 # 4. Save to the required location
-output_path = "/home/pratikbif/DISS/results/Summary_Reports/chr1_microdeletion_sample.csv"
+output_path = args.out
 df.to_csv(output_path, index=False)
 print(f"Synthetic 'in-silico' microdeletion sample successfully generated: {output_path}")

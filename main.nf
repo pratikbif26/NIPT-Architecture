@@ -1,3 +1,4 @@
+// LEGACY - not executed by the current pipeline (use prep.nf + analyze.nf). See docs/plans/nipt-make-real.md, R1.
 #!/usr/bin/env nextflow
 nextflow.enable.dsl=2
 

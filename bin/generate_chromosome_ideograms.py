@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# LEGACY - not executed; superseded (see docs/plans/nipt-make-real.md, R2).
 import argparse
 from PIL import Image, ImageDraw
 
