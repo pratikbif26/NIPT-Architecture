@@ -1,43 +1,44 @@
 #!/usr/bin/env python3
+"""FF gate. Fails loudly (exit 1) if the SeqFF file cannot be parsed; never defaults the value."""
 import argparse
 import json
-import os
+import sys
+
+MIN_FF = 0.04  # project threshold; override only via --min-ff on the command line
+
+
+def read_seqff(path):
+    try:
+        with open(path) as f:
+            lines = [ln.rstrip("\n") for ln in f if ln.strip()]
+        header, row = lines[0].split("\t"), lines[1].split("\t")
+        return float(row[header.index("seqff_fraction")])
+    except (OSError, IndexError, ValueError) as e:
+        sys.exit(f"ERROR: cannot parse seqff_fraction from {path}: {e!r}")
+
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--sample-id")
-    parser.add_argument("--seqff")
-    parser.add_argument("--report")
-    parser.add_argument("--summary")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sample-id", required=True)
+    ap.add_argument("--seqff", required=True)
+    ap.add_argument("--report", required=True)
+    ap.add_argument("--summary", required=True)
+    ap.add_argument("--gate-tsv", required=True)
+    ap.add_argument("--min-ff", type=float, default=MIN_FF)
+    a = ap.parse_args()
 
-    seqff_val = 0.0
-    try:
-        if os.path.exists(args.seqff):
-            with open(args.seqff, 'r') as f:
-                lines = f.readlines()
-                if len(lines) > 1:
-                    seqff_val = float(lines[1].split('\t')[1].strip())
-    except Exception as e:
-        print(f"Error parsing SeqFF: {e}")
+    ff = read_seqff(a.seqff)
+    status = "PASS" if ff >= a.min_ff else "FAIL"
 
-    # Decision based solely on SeqFF algorithm
-    status = "PASS" if seqff_val >= 0.04 else "FAIL"
+    with open(a.summary, "w") as f:
+        json.dump({"sample_id": a.sample_id, "fetal_fraction": ff, "gate_status": status,
+                   "method": "SeqFF"}, f, indent=4)
+    with open(a.report, "w") as f:
+        f.write(f"FF Decision Report: {a.sample_id}\nEstimated Fetal Fraction: {ff}\n"
+                f"Threshold: {a.min_ff}\nStatus: {status}\n")
+    with open(a.gate_tsv, "w") as f:
+        f.write(f"{a.sample_id}\tfetal_fraction\t{ff}\t{a.min_ff}\t{status}\n")
 
-    summary = {
-        "sample_id": args.sample_id,
-        "fetal_fraction": seqff_val,
-        "gate_status": status,
-        "method": "SeqFF-Autosomal-Read-Depth"
-    }
-
-    with open(args.summary, 'w') as f:
-        json.dump(summary, f, indent=4)
-    
-    with open(args.report, 'w') as f:
-        f.write(f"FF Decision Report: {args.sample_id}\n")
-        f.write(f"Estimated Fetal Fraction: {seqff_val}\n")
-        f.write(f"Status: {status}\n")
 
 if __name__ == "__main__":
     main()
