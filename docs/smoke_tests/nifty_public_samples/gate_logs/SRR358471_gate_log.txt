@@ -1,0 +1,6 @@
+--- NIPT Quality Gate Report ---
+Sample ID: SRR358471
+Read Count (post MAPQ/dup filter): 2129709
+Threshold Required: 1000000
+Final Decision: PASS
+Timestamp: Fri Dec 18 23:08:48 UTC 2026
