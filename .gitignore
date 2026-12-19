@@ -43,3 +43,9 @@ tests.txt
 *.key
 *token*
 *credentials*
+
+# Local planning and tooling files (keep on disk, not in the repo)
+docs/plans/
+.claude/
+CLAUDE.md
+graphify-out/
