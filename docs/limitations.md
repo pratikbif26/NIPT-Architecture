@@ -52,3 +52,14 @@ The results are not biologically plausible, so they are not accuracy evidence:
 - The no-call report was empty, so the High Risk calls came from unreliable Z-scores, not from the gates.
 
 Likely contributors, not yet tested: a reference built from only 10 controls (WisecondorX recommends about 50); a depth of about 60 reads per 50 kb bin with 35 bp reads; and systematic differences between runs. The sub-chromosomal CNV rule (any segment with |z| above 3 is reported) is not specific at this depth and reference size. No threshold was changed. Results from a reference of this size should not be reported as detection results.
+
+### Follow-up checks on that result (observed, cause unexplained)
+
+- With 10 controls, about 2.9M raw reads per sample and 35 bp reads, WisecondorX flagged 17 to 19 chromosomes and 41 to 93 segments in all 4 test samples.
+- The 10 controls were predicted against the reference built from them (in-sample). They flagged 0 chromosomes and had 2 segments each. This is expected, because the reference was built from them. It does not show that the reference works for new samples.
+- Study, instrument, layout, read length and depth match between the controls and the test samples (SRP009039, Illumina Genome Analyzer II, single-end, 35 bp, mean raw reads 2.84M versus 2.89M). None of these explains the difference. The metadata file used has no library-prep field and no run or flowcell ID, so a batch effect is not ruled out, only not visible in these fields.
+- Leave-one-out was not possible. WisecondorX `newref` stops with "Provide at least 10 samples to enable the generation of a reference", so a 9-sample reference cannot be built from 10 controls.
+- The no-call gates stayed empty, so they did not catch the unreliable calls.
+- The cause is unexplained. No threshold, parameter or the 50 kb bin size was changed.
+
+Conclusion: the pipeline runs end to end on real data, but its accuracy is unvalidated. A larger control set of confirmed euploid samples is needed before any result is reported as a detection result.
