@@ -45,7 +45,9 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     for name, (ov, ab) in CASES.items():
         wcx_stats(f"{a.out}/{name}_statistics.txt", ov, rng)
-        nipter_stats(f"{a.out}/{name}_niptR_stats.txt", ov, rng)
+        nipter_stats(os.devnull, ov, rng)  # not written here (no test uses it); keeps the seed-42 stream unchanged
+        if name == "t21":  # no test uses a t21 aberrations file
+            continue
         with open(f"{a.out}/{name}_aberrations.bed", "w") as f:
             f.write("chr\tstart\tend\tratio\tzscore\ttype\n")
             for r in ab:

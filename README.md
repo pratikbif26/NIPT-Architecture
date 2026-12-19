@@ -41,7 +41,7 @@ python -m venv .venv && .venv/bin/pip install pytest pandas numpy scipy scikit-m
 nextflow run analyze.nf -stub-run -profile test --outdir /tmp/nipt_stub
 ```
 
-All test inputs are synthetic text files in `test_data/`.
+Everything in `test_data/` is synthetic and exists only to test the code. It is not a result and is never evidence of detection performance. `test_data/` holds the small fixtures that pytest reads. `test_data/stub/` holds the empty placeholders and fake outputs that the `analyze.nf` stub run copies. Real-data results are described in `docs/limitations.md`.
 
 NIPTeR is checked by hand on synthetic BAMs (about 9 minutes for 20 controls):
 
