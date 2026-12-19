@@ -28,3 +28,18 @@ control_ids.txt
 
 # Public smoke-test data (downloaded)
 public_test/
+
+# Per-sample WisecondorX outputs, other sample ID lists, secrets
+.nextflow*
+*_statistics.txt
+*_aberrations.bed
+*_ids.txt
+*sample_ids*
+controls.txt
+tests.txt
+.env
+.env.*
+*.pem
+*.key
+*token*
+*credentials*
