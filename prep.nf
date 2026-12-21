@@ -34,7 +34,7 @@ workflow {
 // --- Process Definitions ---
 process FASTQC {
     tag "QC: $sample_id"
-    publishDir "${params.summary_dir}/1_QC", mode: 'copy'
+    publishDir "${params.summary_dir}/1_QC", mode: 'copy', pattern: "*.{html,zip}"
     input: tuple val(sample_id), path(reads)
     output: tuple val(sample_id), path(reads), emit: reads_for_trimming
     script: "fastqc $reads -t ${task.cpus ?: 1}"

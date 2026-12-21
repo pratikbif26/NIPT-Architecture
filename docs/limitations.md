@@ -63,3 +63,13 @@ Likely contributors, not yet tested: a reference built from only 10 controls (Wi
 - The cause is unexplained. No threshold, parameter or the 50 kb bin size was changed.
 
 Conclusion: the pipeline runs end to end on real data, but its accuracy is unvalidated. A larger control set of confirmed euploid samples is needed before any result is reported as a detection result.
+
+- The ALIGNMENT memory cap in `nextflow.config` was raised from 7 to 9 GB after SRR358365 was OOM-killed (exit 137) at 7 GB; this does not change results because `bwa mem -K` is fixed.
+
+## Cohort70 control outlier screen: pre-set rules and SeqFF weights (recorded 2026-12-21 15:30 IST)
+
+- The screen rules were fixed before any per-chromosome count was computed. `docs/cohort70/screen_rules.md` was written at 09:56 IST and its decisions at 10:00 IST; the screen outputs are dated 10:01 IST. This entry is a later copy, not the original record.
+- Flag a control when its leave-one-out plain Z is above 3 in absolute value on chr13, chr18 or chr21, or above 4 on any other autosome. Robust Z is a sensitivity check only and is not used for flags.
+- If 5 or more controls are flagged, none is dropped automatically. The author decides after the pattern by flowcell and chromosome is reported.
+- No GC adjustment is applied. Flags on chr16, chr17, chr19, chr20 and chr22 may reflect GC bias, not copy number.
+- SeqFF is not validated against the Kim et al. supplement in this study. Fetal fractions are reported as unvalidated. The weights used are in `public_test/seqff_weights/` (`seqFF.tsv`, `seqFF_weights.npz`), passed as `--seqff_weights`.
