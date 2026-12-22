@@ -65,3 +65,13 @@ docker run --rm pratik/nipt-framework:latest python -c "import sys, scipy; print
 
 ## Tech stack
 Nextflow (DSL2), Docker, Python (pandas, pysam, scikit-misc), R (NIPTeR), WisecondorX, samtools, BWA, fastp.
+
+## Results (cohort70 study)
+
+The public data has no karyotypes, so these results show plausibility and method agreement, not accuracy. A flagged sample is an unconfirmed outlier, never a detection, and no sensitivity or specificity is reported. Full report: [docs/cohort70/REPORT.md](docs/cohort70/REPORT.md).
+
+- Data: 70 public NIFTY samples (SRP009039; 50 controls, 20 tests; 5 flowcells; 35 bp single-end, about 2M reads each). The largest reference is 44 controls, not 50: 5 were removed by an outlier screen and 1 failed NIPTeR.
+- Main run (19 tests, 44-control reference): WisecondorX flagged a median of 3 autosomes per test and NIPTeR a median of 0. They agreed on 5 of 19.
+- Reference size, held-out controls (assumed euploid): WisecondorX flagged 15.32, 6.60, 4.83 and 2.62 autosomes on average at sizes 10, 20, 30 and 40. NIPTeR flagged 0.04 to 0.09 at every size.
+- Flowcell effect: flowcell eta-squared on read fractions averaged 0.547 (about 0.093 expected with no effect). It is also visible in WisecondorX Z (0.36 to 0.46 at sizes 10 to 30) and not clearly in NIPTeR's. This does not show which method is correct.
+- Limits: size 40 has 2 of 3 draws and 8 held-out evaluations. 19 of 20 tests were analysed (SRR358266 failed the fetal-fraction gate). SeqFF weights are unvalidated. A flowcell-matched reference comparison was not run.
