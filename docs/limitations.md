@@ -73,3 +73,17 @@ Conclusion: the pipeline runs end to end on real data, but its accuracy is unval
 - If 5 or more controls are flagged, none is dropped automatically. The author decides after the pattern by flowcell and chromosome is reported.
 - No GC adjustment is applied. Flags on chr16, chr17, chr19, chr20 and chr22 may reflect GC bias, not copy number.
 - SeqFF is not validated against the Kim et al. supplement in this study. Fetal fractions are reported as unvalidated. The weights used are in `public_test/seqff_weights/` (`seqFF.tsv`, `seqFF_weights.npz`), passed as `--seqff_weights`.
+
+## Cohort70 study: observed results and limits (recorded 2026-12-22)
+
+Full report: `docs/cohort70/REPORT.md`. The pilot sections above are unchanged.
+
+- Karyotypes of all 70 samples (SRP009039, 50 controls and 20 tests, 5 flowcells) are unknown. A flagged test sample is an unconfirmed outlier, never a detection. A flagged held-out control is a false positive only if the control is euploid, which is an assumption. No sensitivity or specificity can be computed, and none is reported.
+- Main run (19 tests, reference of 44 controls): WisecondorX flagged a median of 3 autosomes per test (maximum 13) and NIPTeR a median of 0 (maximum 2). The arms gave the same flagged set on 5 of 19 tests. Agreement says nothing about correctness.
+- Reference-size experiment (12 draws, held-out clean controls assumed euploid): WisecondorX flagged on average 15.32, 6.60, 4.83 and 2.62 autosomes at reference sizes 10, 20, 30 and 40. At size 10, all 102 evaluations had at least 5 flagged autosomes, which reproduces the pilot pattern. NIPTeR flagged 0.04 to 0.09 on average at every size. On the 19 tests at size 44, WisecondorX flagged 3.53 autosomes on average and NIPTeR 0.21. The results are not shown to be correct or incorrect.
+- Flowcell effect (descriptive): flowcell eta-squared on autosome read fractions averaged 0.547 (about 0.093 expected with no effect). On held-out WisecondorX Z it averaged 0.36 to 0.46 at sizes 10 to 30, against about 0.10 to 0.14 expected. NIPTeR was near the expected value. PC1 of the clean-44 fractions explained 94.9% of variance. This does not show that the WisecondorX excess flags are batch artefacts.
+- A flowcell-matched versus mismatched reference comparison needs new draws and was not run.
+- Size 40 has only 2 of 3 planned draws (the NIPTeR control-group build for s40_r3 hung twice, cause unconfirmed) and 8 held-out evaluations, so it is weak. Size 44 has no held-out controls and one draw.
+- The largest reference is 44, not 50: 5 controls were removed by the outlier screen (plain read fractions, no GC adjustment) and SRR358373 failed NIPTeR with "non-conformable arrays".
+- 19 of 20 tests have results. SRR358266 is a no-call at the fetal-fraction gate (SeqFF 0.0364, below 0.04). The SeqFF weights are unvalidated.
+- Per-call intervals and per-sample rates from repeated draws are optimistic. No multiple-testing correction was applied. Reads are 35 bp single-end at about 2M per sample. The biomarker file is synthetic, so high-risk calls read "Biomarkers Unavailable".

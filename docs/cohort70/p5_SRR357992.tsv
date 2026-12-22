@@ -1,0 +1,14 @@
+item	value
+flowcell	FC6134RAAXX
+in clean 44	True
+max |Z| plain LOO (chr)	1.44 (9)
+max |Z| robust LOO (chr)	1.52 (9)
+max |Z| within-flowcell LOO (chr); descriptive, n=10	6.21 (9)
+held-out evaluations (draws where not drawn)	4
+arm1 mean flagged autosomes, this sample	9.0
+arm1 mean flagged autosomes, other held-out on same flowcell	10.19
+arm2 mean flagged autosomes, this sample	0.0
+PC1..PC3 of S	0.0024, -0.0005, -0.0002
+PC1 range clean44	-0.0069 to 0.0093
+rank of |PC1| among clean 44 (1=largest)	27
+rank of |PC2| among clean 44	15
