@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/img/banner.png" alt="trisomy-scout" width="100%"></p>
+<p align="center"><img src="docs/img/banner.png" alt="nipt-cnv-nf" width="100%"></p>
 
-<h1 align="center">🧬 Trisomy Scout</h1>
+<h1 align="center">🧬 NIPT CNV NF</h1>
 <p align="center"><b>NIPT research pipeline: two independent aneuploidy callers plus placental biomarkers, in Nextflow DSL2.</b></p>
 
 <p align="center">
