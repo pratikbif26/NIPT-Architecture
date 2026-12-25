@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/img/banner.png" alt="trisomy-scout" width="100%"></p>
 
 <h1 align="center">🧬 Trisomy Scout</h1>
-<p align="center"><b>Clinical NIPT bioinformatics pipeline: two independent aneuploidy callers plus placental biomarkers, in Nextflow DSL2.</b></p>
+<p align="center"><b>NIPT research pipeline: two independent aneuploidy callers plus placental biomarkers, in Nextflow DSL2.</b></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Nextflow-DSL2-23aa62?logo=nextflow&logoColor=white" alt="Nextflow DSL2">
