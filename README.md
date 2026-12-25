@@ -1,8 +1,39 @@
-# Clinical NIPT Bioinformatics Pipeline
+<p align="center"><img src="docs/img/banner.png" alt="trisomy-scout" width="100%"></p>
+
+<h1 align="center">🧬 Trisomy Scout</h1>
+<p align="center"><b>Clinical NIPT bioinformatics pipeline: two independent aneuploidy callers plus placental biomarkers, in Nextflow DSL2.</b></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Nextflow-DSL2-23aa62?logo=nextflow&logoColor=white" alt="Nextflow DSL2">
+  <img src="https://img.shields.io/badge/Docker-container-2496ED?logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/WisecondorX-arm%201-ff69b4" alt="WisecondorX">
+  <img src="https://img.shields.io/badge/NIPTeR-arm%202-9b59b6" alt="NIPTeR">
+  <img src="https://img.shields.io/badge/genome-GRCh37-blue" alt="GRCh37">
+  <img src="https://img.shields.io/badge/status-research%20software-orange" alt="Research software">
+</p>
+
+> **Not a validated clinical device.** Research software built for an M.Sc. dissertation. Flagged samples are unconfirmed outliers, never detections.
+
+---
 
 Nextflow (DSL2) pipeline for non-invasive prenatal testing (NIPT) from single-end shallow whole-genome sequencing (GRCh37). Two independent algorithms call chromosomal aneuploidy per sample, and a consensus step combines them with placental biomarkers to flag possible confined placental mosaicism (CPM). Built for an M.Sc. dissertation; it is research software, not a validated clinical device.
 
-## Pipeline
+## 🔀 Pipeline
+
+```mermaid
+flowchart LR
+    A[FASTQ] --> B[prep.nf<br/>FastQC, fastp, BWA-MEM, filters]
+    B --> C[BAM]
+    C --> D{Gates<br/>reads and SeqFF}
+    D -- fail --> N[no_call_report.tsv]
+    D -- pass --> F[SeqFF fetal fraction]
+    D -- pass --> W[Arm 1: WisecondorX]
+    D -- pass --> P[Arm 2: NIPTeR]
+    W --> R[Consensus + biomarkers<br/>PAPP-A, PlGF]
+    P --> R
+    F --> R
+    R --> O[Report]
+```
 
 - `prep.nf` (FASTQ to BAM): FastQC, fastp trimming, BWA-MEM alignment, filtering (MAPQ >= 30, no unmapped/secondary/supplementary reads, duplicates removed), read-count gate.
 - `analyze.nf` (BAM to report):
@@ -16,23 +47,23 @@ The earlier "viNIPT" arm was plain WisecondorX and has been renamed `ARM1_WISECO
 
 `main.nf`, `bin/main.nf`, the root `generate_consensus_report.py` and `bin/generate_chromosome_ideograms.py` are legacy copies and are not run.
 
-## Rerun note
+## ⚠️ Rerun note
 
 Any Arm 1 (WisecondorX) result produced before the parser fix must be rerun. The old parser read the `ratio.mean` column as the Z-score, so those Z-scores were ratios, not Z-scores, and the reports from before the fix are not valid.
 
-## Reference and controls
+## 🧪 Reference and controls
 
 The WisecondorX reference and the NIPTeR control group are built only from known-euploid samples listed in `--control_samples` (one sample ID per line). Control samples are not called. `--test_samples` is optional; by default every other sample is tested, and an overlap with the control list stops the run. At least `--min_controls` (default 20) controls must pass the gates. WisecondorX recommends about 50 for `--nipt`, so 20 is a documented limitation. A prebuilt reference is reused only if its `.controls.txt` provenance file sits next to it.
 
-## SeqFF weights
+## ⚖️ SeqFF weights
 
 Download `seqFF.tsv` and `seqFF.RData` (Kim et al. 2015 weights, for example from github.com/yaotianran/seqFF), then run `python bin/convert_seqff_rdata.py seqFF.RData seqFF_weights.npz` (needs `pyreadr`) and put both files in one directory. Pass it as `--seqff_weights <dir>`. Check the weights against the original paper supplement before citing results.
 
-## Parameters
+## ⚙️ Parameters
 
 `--input_fastq`, `--genome_fasta`, `--biomarkers` (columns `Sample_ID, PAPPA_MoM, PlGF_MoM`), `--control_samples`, `--test_samples`, `--min_controls` (20), `--min_reads` (1000000), `--seqff_weights`, `--build_reference`, `--outdir`. The analysis uses bin size 50000 and seed 42.
 
-## Testing
+## ✅ Testing
 
 ```
 python -m venv .venv && .venv/bin/pip install pytest pandas numpy scipy scikit-misc pysam openpyxl
@@ -55,7 +86,7 @@ docker run --rm --entrypoint "" -v /tmp/nipter_test:/w -v $PWD/bin:/b:ro -w /w p
 
 T02 has extra chr21 reads and should give a large chr21 Z-score.
 
-## Container
+## 🐳 Container
 
 Python 3.12, scipy >= 1.17 (WisecondorX needs a recent scipy; the old Python 3.10 baseline images could not provide it), WisecondorX, pysam, scikit-misc, R with NIPTeR pinned to commit `2e866d5`. The build prints and asserts the Python and scipy versions. Check a built image with:
 
@@ -63,10 +94,10 @@ Python 3.12, scipy >= 1.17 (WisecondorX needs a recent scipy; the old Python 3.1
 docker run --rm pratik/nipt-framework:latest python -c "import sys, scipy; print(sys.version, scipy.__version__)"
 ```
 
-## Tech stack
+## 🛠 Tech stack
 Nextflow (DSL2), Docker, Python (pandas, pysam, scikit-misc), R (NIPTeR), WisecondorX, samtools, BWA, fastp.
 
-## Results (cohort70 study)
+## 📊 Results (cohort70 study)
 
 The public data has no karyotypes, so these results show plausibility and method agreement, not accuracy. A flagged sample is an unconfirmed outlier, never a detection, and no sensitivity or specificity is reported. Full report: [docs/cohort70/REPORT.md](docs/cohort70/REPORT.md).
 
@@ -75,3 +106,5 @@ The public data has no karyotypes, so these results show plausibility and method
 - Reference size, held-out controls (assumed euploid): WisecondorX flagged 15.32, 6.60, 4.83 and 2.62 autosomes on average at sizes 10, 20, 30 and 40. NIPTeR flagged 0.04 to 0.09 at every size.
 - Flowcell effect: flowcell eta-squared on read fractions averaged 0.547 (about 0.093 expected with no effect). It is also visible in WisecondorX Z (0.36 to 0.46 at sizes 10 to 30) and not clearly in NIPTeR's. This does not show which method is correct.
 - Limits: size 40 has 2 of 3 draws and 8 held-out evaluations. 19 of 20 tests were analysed (SRR358266 failed the fetal-fraction gate). SeqFF weights are unvalidated. A flowcell-matched reference comparison was not run.
+
+<p align="center"><img src="docs/cohort70/controls_pca_by_flowcell.png" alt="Controls PCA by flowcell" width="70%"><br><sub>Control samples, PCA by flowcell.</sub></p>
